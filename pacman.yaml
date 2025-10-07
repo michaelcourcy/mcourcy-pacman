@@ -1,0 +1,334 @@
+apiVersion: v1
+items:
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    name: pacman    
+  spec:
+    replicas: 1
+    selector:
+      matchLabels:
+        app.kubernetes.io/instance: pacman
+        app.kubernetes.io/name: pacman
+    strategy:
+      rollingUpdate:
+        maxSurge: 25%
+        maxUnavailable: 25%
+      type: RollingUpdate
+    template:
+      metadata:
+        labels:
+          app.kubernetes.io/instance: pacman
+          app.kubernetes.io/name: pacman
+          name: pacman
+      spec:
+        containers:
+        - env:
+          - name: MONGO_SERVICE_HOST
+            value: pacman-mongodb
+          - name: MONGO_AUTH_USER
+            value: root
+          - name: MONGO_AUTH_PWD
+            valueFrom:
+              secretKeyRef:
+                key: mongodb-root-password
+                name: pacman-mongodb
+          - name: MONGO_DATABASE
+            value: pacman
+          - name: MY_MONGO_PORT
+            value: "27017"
+          - name: MONGO_USE_SSL
+            value: "false"
+          - name: MONGO_VALIDATE_SSL
+            value: "false"
+          - name: MY_NODE_NAME
+            valueFrom:
+              fieldRef:
+                apiVersion: v1
+                fieldPath: spec.nodeName
+          image: docker.io/michaelcourcy/podman-nodejs:1.0.0
+          imagePullPolicy: Always          
+          livenessProbe:
+            failureThreshold: 1
+            httpGet:
+              path: /
+              port: 8080
+              scheme: HTTP
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 1
+          name: pacman
+          ports:
+          - containerPort: 8080
+            name: http
+            protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /
+              port: 8080
+              scheme: HTTP
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 1
+          resources: {}
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /
+              port: 8080
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 1
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          volumeMounts:
+          - mountPath: /.npm
+            name: npm-cache-volume
+        restartPolicy: Always
+        serviceAccount: pacman-nodejs
+        serviceAccountName: pacman-nodejs
+        volumes:
+        - emptyDir: {}
+          name: npm-cache-volume
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    name: pacman-mongodb
+  spec:
+    replicas: 1
+    selector:
+      matchLabels:
+        app.kubernetes.io/component: mongodb
+        app.kubernetes.io/instance: pacman
+        app.kubernetes.io/name: mongodb
+    strategy:
+      rollingUpdate:
+        maxSurge: 25%
+        maxUnavailable: 25%
+      type: RollingUpdate
+    template:
+      metadata:
+        creationTimestamp: null
+        labels:
+          app.kubernetes.io/component: mongodb
+          app.kubernetes.io/instance: pacman          
+          app.kubernetes.io/name: mongodb
+          app.kubernetes.io/version: 7.0.7          
+      spec:
+        affinity:
+          podAntiAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+            - podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/component: mongodb
+                    app.kubernetes.io/instance: pacman
+                    app.kubernetes.io/name: mongodb
+                topologyKey: kubernetes.io/hostname
+              weight: 1
+        containers:
+        - env:
+          - name: BITNAMI_DEBUG
+            value: "false"
+          - name: MONGODB_ROOT_USER
+            value: root
+          - name: MONGODB_ROOT_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                key: mongodb-root-password
+                name: pacman-mongodb
+          - name: ALLOW_EMPTY_PASSWORD
+            value: "no"
+          - name: MONGODB_SYSTEM_LOG_VERBOSITY
+            value: "0"
+          - name: MONGODB_DISABLE_SYSTEM_LOG
+            value: "no"
+          - name: MONGODB_DISABLE_JAVASCRIPT
+            value: "no"
+          - name: MONGODB_ENABLE_JOURNAL
+            value: "yes"
+          - name: MONGODB_PORT_NUMBER
+            value: "27017"
+          - name: MONGODB_ENABLE_IPV6
+            value: "no"
+          - name: MONGODB_ENABLE_DIRECTORY_PER_DB
+            value: "no"
+          image: docker.io/michaelcourcy/pacman-mongodb:7.0.7
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            exec:
+              command:
+              - /bitnami/scripts/ping-mongodb.sh
+            failureThreshold: 6
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            successThreshold: 1
+            timeoutSeconds: 10
+          name: mongodb
+          ports:
+          - containerPort: 27017
+            name: mongodb
+            protocol: TCP
+          readinessProbe:
+            exec:
+              command:
+              - /bitnami/scripts/readiness-probe.sh
+            failureThreshold: 6
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 5
+          resources:
+            limits:
+              cpu: 750m
+              ephemeral-storage: 1Gi
+              memory: 768Mi
+            requests:
+              cpu: 500m
+              ephemeral-storage: 50Mi
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsGroup: 1001
+            runAsNonRoot: true
+            runAsUser: 1001
+            seLinuxOptions: {}
+            seccompProfile:
+              type: RuntimeDefault
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          volumeMounts:
+          - mountPath: /tmp
+            name: empty-dir
+            subPath: tmp-dir
+          - mountPath: /opt/bitnami/mongodb/conf
+            name: empty-dir
+            subPath: app-conf-dir
+          - mountPath: /opt/bitnami/mongodb/tmp
+            name: empty-dir
+            subPath: app-tmp-dir
+          - mountPath: /opt/bitnami/mongodb/logs
+            name: empty-dir
+            subPath: app-logs-dir
+          - mountPath: /bitnami/mongodb
+            name: datadir
+          - mountPath: /bitnami/scripts
+            name: common-scripts
+        restartPolicy: Always
+        securityContext:
+          fsGroup: 1001
+          fsGroupChangePolicy: Always
+        serviceAccount: pacman-mongodb
+        serviceAccountName: pacman-mongodb
+        terminationGracePeriodSeconds: 30
+        volumes:
+        - emptyDir: {}
+          name: empty-dir
+        - configMap:
+            defaultMode: 360
+            name: pacman-mongodb-common-scripts
+          name: common-scripts
+        - name: datadir
+          persistentVolumeClaim:
+            claimName: pacman-mongodb
+- apiVersion: v1
+  data:
+    mongodb-root-password: S29SaEw3MnhFbQ==
+  kind: Secret
+  metadata:
+    name: pacman-mongodb    
+  type: Opaque
+- apiVersion: v1
+  data:
+    ping-mongodb.sh: |
+      #!/bin/bash
+      exec mongosh  $TLS_OPTIONS --port $MONGODB_PORT_NUMBER --eval "db.adminCommand('ping')"
+    readiness-probe.sh: |
+      #!/bin/bash
+      # Run the proper check depending on the version
+      [[ $(mongod -version | grep "db version") =~ ([0-9]+\.[0-9]+\.[0-9]+) ]] && VERSION=${BASH_REMATCH[1]}
+      . /opt/bitnami/scripts/libversion.sh
+      VERSION_MAJOR="$(get_sematic_version "$VERSION" 1)"
+      VERSION_MINOR="$(get_sematic_version "$VERSION" 2)"
+      VERSION_PATCH="$(get_sematic_version "$VERSION" 3)"
+      readiness_test='db.isMaster().ismaster || db.isMaster().secondary'
+      if [[ ( "$VERSION_MAJOR" -ge 5 ) || ( "$VERSION_MAJOR" -ge 4 && "$VERSION_MINOR" -ge 4 && "$VERSION_PATCH" -ge 2 ) ]]; then
+          readiness_test='db.hello().isWritablePrimary || db.hello().secondary'
+      fi
+      exec mongosh  $TLS_OPTIONS --port $MONGODB_PORT_NUMBER --eval "if (!(${readiness_test})) { throw new Error(\"Not ready\") }"
+    startup-probe.sh: |
+      #!/bin/bash
+      exec mongosh  $TLS_OPTIONS --port $MONGODB_PORT_NUMBER --eval 'if (!(db.hello().isWritablePrimary || db.hello().secondary)) { throw new Error("Not ready") }'
+  kind: ConfigMap
+  metadata:
+    name: pacman-mongodb-common-scripts    
+- apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata:
+    name: pacman-mongodb    
+  spec:
+    accessModes:
+    - ReadWriteOnce
+    resources:
+      requests:
+        storage: 8Gi    
+- apiVersion: v1
+  kind: Service
+  metadata:
+    name: pacman    
+  spec:
+    ports:
+    - name: http
+      port: 80
+      protocol: TCP
+      targetPort: 8080
+    selector:
+      app.kubernetes.io/instance: pacman
+      app.kubernetes.io/name: pacman
+    type: ClusterIP  
+- apiVersion: v1
+  kind: Service
+  metadata:
+    name: pacman-mongodb    
+  spec:
+    ports:
+    - name: mongodb
+      port: 27017
+      protocol: TCP
+      targetPort: mongodb
+    selector:
+      app.kubernetes.io/component: mongodb
+      app.kubernetes.io/instance: pacman
+      app.kubernetes.io/name: mongodb
+    type: ClusterIP
+  status:
+    loadBalancer: {}
+- apiVersion: route.openshift.io/v1
+  kind: Route
+  metadata:
+    name: pacman-route    
+  spec: 
+    # make a secure edge route
+    tls:
+      termination: edge
+      insecureEdgeTerminationPolicy: Redirect   
+    path: /
+    port:
+      targetPort: http
+    to:
+      kind: Service
+      name: pacman
+      weight: 100
+    wildcardPolicy: None  
+kind: List
+metadata:
+  resourceVersion: ""
